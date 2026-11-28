@@ -66,5 +66,53 @@
   }
   async function pinHash(pin, salt) { const k = await S.importKey('raw', te.encode(pin), 'PBKDF2', false, ['deriveBits']); return b64u(new Uint8Array(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64u(salt), iterations: 150000 }, k, 256))); }
 
-  G.KC = { b64u, unb64u, cat, sha, rnd, te, td, cmp, newIdentity, keyHash, idFromSp, iceCreds, ephemeral, sessionKey, sign, verify, seal, open, safetyCode, pinHash };
+
+  /* Bericht voor later (via de hub): versleuteld voor de vaste sleutel van de ontvanger.
+     De hub ziet alleen van/naar/grootte, nooit de inhoud. Ondertekend, zodat niemand een vals bericht kan plaatsen. */
+  function packStore(json, fileU8) {
+    const j = te.encode(typeof json === 'string' ? json : JSON.stringify(json));
+    const f = fileU8 ? (fileU8 instanceof Uint8Array ? fileU8 : new Uint8Array(fileU8)) : new Uint8Array(0);
+    const o = new Uint8Array(6 + j.length + f.length);
+    o[0] = 1; o[1] = f.length ? 1 : 0;
+    new DataView(o.buffer).setUint32(2, j.length);
+    o.set(j, 6); if (f.length) o.set(f, 6 + j.length);
+    return o;
+  }
+  function unpackStore(u8) {
+    u8 = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+    if (u8[0] !== 1) throw new Error('onbekend pakket');
+    const jn = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(2);
+    const json = JSON.parse(td.decode(u8.subarray(6, 6 + jn)));
+    const file = (u8[1] & 1) ? u8.subarray(6 + jn) : null;
+    return { json, file };
+  }
+  async function sealTo(me, peerEp, plainU8) {
+    const eph = await ephemeral();
+    const ephB = unb64u(eph.pub);
+    const a = await dhBits(eph.priv, peerEp), b = await dhBits(me.dhPriv, peerEp);
+    const key = await hkdfKey(cat(a, b), await sha(ephB), 'kwebbel-store-v1');
+    const ct = await seal(key, plainU8);
+    const sig = await sign(me.signPriv, cat(ephB, ct));
+    const out = new Uint8Array(3 + 1 + ephB.length + 2 + sig.length + ct.length);
+    out[0] = 0x4b; out[1] = 0x57; out[2] = 1; out[3] = ephB.length;
+    out.set(ephB, 4);
+    new DataView(out.buffer).setUint16(4 + ephB.length, sig.length);
+    out.set(sig, 6 + ephB.length);
+    out.set(ct, 6 + ephB.length + sig.length);
+    return out;
+  }
+  async function openFrom(me, peerSp, peerEp, env) {
+    env = env instanceof Uint8Array ? env : new Uint8Array(env);
+    if (env[0] !== 0x4b || env[1] !== 0x57 || env[2] !== 1) throw new Error('onbekend envelop');
+    const ephLen = env[3], ephB = env.subarray(4, 4 + ephLen);
+    const sigLen = new DataView(env.buffer, env.byteOffset, env.byteLength).getUint16(4 + ephLen);
+    const sig = env.subarray(6 + ephLen, 6 + ephLen + sigLen);
+    const ct = env.subarray(6 + ephLen + sigLen);
+    if (!(await verify(peerSp, sig, cat(ephB, ct)))) throw new Error('handtekening klopt niet');
+    const a = await dhBits(me.dhPriv, b64u(ephB)), b = await dhBits(me.dhPriv, peerEp);
+    const key = await hkdfKey(cat(a, b), await sha(ephB), 'kwebbel-store-v1');
+    return open(key, ct);
+  }
+
+  G.KC = { b64u, unb64u, cat, sha, rnd, te, td, cmp, newIdentity, keyHash, idFromSp, iceCreds, ephemeral, sessionKey, sign, verify, seal, open, safetyCode, pinHash, sealTo, openFrom, packStore, unpackStore };
 })(window);

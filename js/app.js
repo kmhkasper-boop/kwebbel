@@ -1,7 +1,7 @@
 /* Kwebbel – de app. */
 (function (G) {
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const LIVE_URL = 'https://kmhkasper-boop.github.io/kwebbel/';
 const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,6 +58,9 @@ async function boot() {
   S.fp = await KL.myFp();
   for (const m of await DB.all('msgs')) if (m.status === 'receiving') { m.status = 'failed'; await DB.put('msgs', m); }
   show('home');
+  if (G.KHub) { await G.KHub.load(); if (G.KHub.cfg) G.KHub.start(); }
+  checkUpdate();
+  maybeWhatsNew();
 }
 function show(v) {
   S.view = v; $$('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== v));
@@ -71,7 +74,7 @@ function showSetup() {
   const dots = (n) => `<div class="steps-dots">${[0, 1, 2, 3].map((i) => `<i class="${i === n ? 'on' : ''}"></i>`).join('')}</div>`;
   const r = () => {
     if (st.step === 0) el.innerHTML = `<div class="setup-card"><img class="logo" src="icons/icon-192.png" alt=""><h1>Welkom bij Kwebbel!</h1>
-      <p>Kletsen, foto's en spraakberichtjes sturen naar je vriendjes. <b>Op hetzelfde wifi, zonder internet</b> en helemaal geheim versleuteld.</p>
+      <p>Kletsen, foto's en spraakberichtjes sturen naar je vriendjes. <b>Geheim versleuteld</b>, op hetzelfde wifi — en met een huis-hub ook als de app even dicht is.</p>
       <p class="muted">Wie gaat dit apparaat gebruiken?</p>
       <div class="role-pick"><button data-role="kid"><span>🧒</span><div><b>Een kind</b><small>Kletsen met vriendjes. Papa of mama kiest een pincode.</small></div></button>
       <button data-role="parent"><span>🧑</span><div><b>Een ouder</b><small>Kletsen met je kind, en (als je wilt) meelezen met de gesprekken van je kind.</small></div></button></div>${dots(0)}</div>`;
@@ -109,6 +112,7 @@ async function finishSetup(st, pin) {
   S.me = Object.assign(id, { role: st.role, created: Date.now() });
   S.prof = { name: st.name, avatar: st.avatar, color: st.color };
   S.settings.pinSalt = salt; S.settings.pinHash = await KC.pinHash(pin, salt);
+  S.settings.seenVersion = VERSION;
   await DB.put('kv', S.me, 'me'); await DB.put('kv', S.prof, 'prof'); await saveSettings();
   S.fp = await KL.myFp();
   show('home');
@@ -159,14 +163,16 @@ function renderHome() {
   $('#friendsTitle').textContent = isKid() ? 'Mijn vriendjes' : 'Mijn contacten';
   const ps = parents();
   $('#parentNote').innerHTML = ps.length ? `<div class="note blue"><span class="n-ic">👀</span><div><b>${esc(ps.map((p) => p.name).join(' en '))} ${ps.length > 1 ? 'lezen' : 'leest'} mee.</b> Je berichtjes, foto's en spraakberichtjes gaan ook naar ${ps.length > 1 ? 'hun telefoons' : esc(ps[0].name) + "'s telefoon"}, zodat ${ps.length > 1 ? 'ze kunnen' : esc(ps[0].name) + ' kan'} zien dat alles goed gaat. Je vriendjes zien dat ook.</div></div>` : '';
+  $('#hubNote').innerHTML = hubNoteHtml();
   const kids = children();
   $('#mirrorList').innerHTML = kids.length ? `<h2 class="sec-title">👀 Meelezen</h2><div class="contacts">${kids.map((c) => `<button class="contact" data-mirror="${c.id}">${av(c, '')}<div class="mid"><b>Gesprekken van ${esc(c.name)}</b><div class="last">Kopieën komen binnen als ${esc(c.name)} met jou verbonden is</div></div><span style="font-size:24px">›</span></button>`).join('')}</div>` : '';
   $$('[data-mirror]').forEach((b) => (b.onclick = () => openMirror(b.dataset.mirror)));
   const list = [...S.contacts.values()].sort((a, b) => (online(b.id) - online(a.id)) || ((b.lastTs || 0) - (a.lastTs || 0)));
   $('#contactList').innerHTML = list.length ? list.map((c) => {
     const on = online(c.id);
+    const via = on ? '<span class="pill on">● Verbonden</span> ' : (hubReady() ? '<span class="pill">🏠 via de hub</span> ' : '<span class="pill off">Niet verbonden</span> ');
     return `<button class="contact" data-open="${c.id}">${av(c, '', on)}<div class="mid"><b>${esc(c.name)} ${c.role === 'parent' ? '<span class="pill">👀 leest mee</span>' : c.role === 'child' ? '<span class="pill">mijn kind</span>' : ''}</b>
-      <div class="last">${on ? '<span class="pill on">● Verbonden</span> ' : '<span class="pill off">Niet verbonden</span> '}${esc(c.lastText || '')}</div></div>${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</button>`;
+      <div class="last">${via}${esc(c.lastText || '')}</div></div>${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</button>`;
   }).join('') : `<div class="empty"><div class="e-ill">👫</div><p><b>Nog niemand in je lijst.</b></p><p>${isKid() ? 'Vraag papa of mama om samen met je vriendje op <b>➕ Vriendje toevoegen</b> te tikken.' : 'Tik op <b>➕ Contact toevoegen</b> en scan elkaars code.'}</p></div>`;
   $$('[data-open]').forEach((b) => (b.onclick = () => openChat(b.dataset.open)));
   $('#installRow').innerHTML = isInstalled() || location.protocol === 'file:' ? '' : `<div class="install-row"><button class="btn block" data-install>📲 App op je beginscherm zetten</button></div>`;
@@ -278,7 +284,8 @@ async function newMsg(conv, o) {
   await enqueueCopy(m);
   if (S.view === 'chat' && S.chat === conv) await renderMsgs(true);
   const s = S.sess.get(conv); if (s && s.ready) sendMsg(s, m);
-  else if (!S.queuedTip) { S.queuedTip = 1; toast('⏳ Bewaard. Gaat vanzelf als jullie verbonden zijn.'); }
+  if (hubReady()) G.KHub.enqueue(m).then((ok) => { if (!ok && !(s && s.ready) && !S.queuedTip) { S.queuedTip = 1; toast('⏳ Bewaard. Gaat vanzelf via de hub of zodra jullie verbinden.'); } });
+  else if (!(s && s.ready) && !S.queuedTip) { S.queuedTip = 1; toast('⏳ Bewaard. Gaat vanzelf als jullie verbonden zijn, of via de huis-hub.'); }
   return m;
 }
 const preview = (m) => m.kind === 'text' ? m.text.slice(0, 60) : m.kind === 'voice' ? '🎤 Spraakbericht' : m.kind === 'photo' ? '🖼️ Foto' : m.kind === 'video' ? '🎬 Filmpje' : '📄 ' + (m.name || 'Bestand');
@@ -301,6 +308,7 @@ async function enqueueCopy(m) {
     const q = { id: 'cp:' + p.id + ':' + m.id, parent: p.id, msgId: m.id, ts: Date.now() };
     await DB.put('copyq', q);
     const s = S.sess.get(p.id); if (s && s.ready) sendCopy(s, q);
+    if (hubReady()) G.KHub.enqueueCopy(q, m);
   }
 }
 async function sendCopy(s, q) {
@@ -395,7 +403,7 @@ function startSession(L, expect, ctx) {
         S.sess.delete(s.peer.id);
         for (const [fid, st] of S.rx) if (st.sess === s) { S.rx.delete(fid); if (st.kind === 'm') DB.get('msgs', st.id).then((r) => { if (r && r.status === 'receiving') { r.status = 'failed'; DB.put('msgs', r).then(refresh); } }); }
         const c = S.contacts.get(s.peer.id);
-        if (c && why !== 'replaced' && why !== 'removed') toast(`🔌 Verbinding met ${esc(c.name)} is verbroken`, 3500, { label: 'Opnieuw', fn: () => connectSheet(c.id) });
+        if (c && why !== 'replaced' && why !== 'removed' && why !== 'hub-retry' && !hubReady()) toast(`🔌 Verbinding met ${esc(c.name)} is verbroken`, 3500, { label: 'Opnieuw', fn: () => connectSheet(c.id) });
         updateWake(); refresh();
       }
     },
@@ -466,6 +474,7 @@ async function handleCode(text, sh, sc) {
   try {
     if (type === 'C') await scannedConnect(text, sh, sc);
     else if (type === 'P') await scannedPair(text, sh, sc);
+    else if (type === 'H') await scannedHub(text, sh, sc);
     else if (type === 'A' || type === 'R') toast('Dit is een antwoord-code. Die scant het andere apparaat.');
   } catch (e) { console.warn(e); toast('⚠️ ' + (e.message || 'Er ging iets mis')); }
   finally { busyCode = false; }
@@ -509,9 +518,12 @@ function connectSheet(id) {
       });
     };
   };
-  sh.set(`<h2>🔗 Verbinden met ${esc(c.name)}</h2><p style="margin-top:0">Zitten jullie op <b>hetzelfde wifi</b>? Eén van jullie laat de code zien, de ander scant hem.</p>
-    <button class="btn primary block" id="cShow">📱 Laat mijn code zien</button><button class="btn green block" id="cScan">📷 Scan de code van ${esc(c.name)}</button>
-    <p class="muted" style="font-size:15px">Daarna blijven jullie verbonden zolang de app openstaat.</p>`);
+  const hubOn = hubReady();
+  sh.set(`<h2>🔗 Verbinden met ${esc(c.name)}</h2>${hubOn
+    ? `<div class="note green"><span class="n-ic">🏠</span><div><b>De huis-hub is aan.</b> Jullie hoeven geen code te scannen: Kwebbel verbindt automatisch als de app open is, en bewaart berichtjes als die even dicht is.</div></div><p class="muted">Alleen als de hub niet werkt, kun je hieronder toch een code scannen (op hetzelfde wifi).</p>`
+    : `<p style="margin-top:0">Zitten jullie op <b>hetzelfde wifi</b>? Eén van jullie laat de code zien, de ander scant hem. Met een huis-hub is scannen daarna niet meer nodig.</p>`}
+    <button class="btn ${hubOn ? '' : 'primary '}block" id="cShow">📱 Laat mijn code zien</button><button class="btn ${hubOn ? '' : 'green '}block" id="cScan">📷 Scan de code van ${esc(c.name)}</button>
+    <p class="muted" style="font-size:15px">${hubOn ? 'Rechtstreeks verbinden is een reserve, als de hub even niet bereikbaar is.' : 'Daarna blijven jullie verbonden zolang de app openstaat.'}</p>`);
   $('#cShow', sh).onclick = showCode; $('#cScan', sh).onclick = () => { sh.close(); scanSheet(); };
 }
 async function scannedConnect(text, sh, sc) {
@@ -672,10 +684,10 @@ async function settingsSheet() {
     <div class="set-h">Contacten</div><div class="set-list">${list.map((c) => `<button class="set-item" data-ct="${c.id}">${av(c, 'sm', online(c.id))}<div class="mid"><b>${esc(c.name)}</b><small>${c.role === 'parent' ? '👀 Leest mee (ouder)' : c.role === 'child' ? '👀 Jij leest mee (kind)' : isKid() ? 'Vriendje' : 'Contact'}</small></div>›</button>`).join('') || '<p class="muted">Nog geen contacten.</p>'}</div>
     ${isKid() ? `<div class="set-h">Meelezen</div><div class="set-list"><button class="set-item" id="stParent"><span class="ic">👀</span><div class="mid"><b>Ouder koppelen</b><small>Een ouder krijgt een kopie van alle gesprekken. Het kind en de vriendjes zien dat altijd.</small></div>›</button>
       ${ps.length ? `<div class="set-item"><span class="ic">📎</span><div class="mid"><b>Foto's, filmpjes en spraak ook kopiëren</b><small>Tot 50 MB per bestand. Uit = alleen tekst en bestandsnamen.</small></div>${sw('copyFiles', S.settings.copyFiles !== false)}</div>` : ''}</div>` : ''}
+    ${hubSettingsHtml()}
     <div class="set-h">App</div><div class="set-list">
-      <div class="set-item"><span class="ic">💡</span><div class="mid"><b>Scherm aan houden</b><small>Als je verbonden bent. Gaat het scherm uit, dan stopt de verbinding meestal.</small></div>${sw('wake', S.settings.wake !== false)}</div>
+      <div class="set-item"><span class="ic">💡</span><div class="mid"><b>Scherm aan houden</b><small>Als je rechtstreeks verbonden bent. Via de huis-hub hoeft de app niet open te blijven.</small></div>${sw('wake', S.settings.wake !== false)}</div>
       <div class="set-item"><span class="ic">🔔</span><div class="mid"><b>Geluidjes</b></div>${sw('sound', S.settings.sound !== false)}</div>
-      <div class="set-item"><span class="ic">📣</span><div class="mid"><b>Meldingen</b><small>Een melding als er iets binnenkomt terwijl Kwebbel op de achtergrond nog verbonden is (Android en computer).</small></div>${sw('notify', !!S.settings.notify)}</div>
       <button class="set-item" id="stPin"><span class="ic">🔒</span><div class="mid"><b>Pincode veranderen</b></div>›</button>
       ${isInstalled() ? '' : '<button class="set-item" data-install><span class="ic">📲</span><div class="mid"><b>App op je beginscherm zetten</b></div>›</button>'}
       <button class="set-item" id="stHelp"><span class="ic">❓</span><div class="mid"><b>Hoe werkt Kwebbel?</b></div>›</button>
@@ -684,7 +696,7 @@ async function settingsSheet() {
     <div class="set-h">Wissen</div><div class="set-list">
       <button class="set-item" id="stClear"><span class="ic">🧹</span><div class="mid"><b>Alle gesprekken wissen</b><small>Op dit apparaat. Contacten blijven.</small></div>›</button>
       <button class="set-item" id="stReset"><span class="ic">🗑</span><div class="mid"><b>Kwebbel helemaal wissen</b><small>Alles weg: sleutels, contacten, gesprekken.</small></div>›</button>
-    </div><p class="muted" style="text-align:center;font-size:14px;margin-top:16px">Kwebbel ${VERSION} · werkt zonder internet · geen server · geen reclame</p>`);
+    </div><p class="muted" style="text-align:center;font-size:14px;margin-top:16px">Kwebbel ${VERSION} · geen reclame · ${hubReady() ? 'via de huis-hub' : 'zonder account'}</p>`);
   $$('[data-sw]', sh).forEach((el) => (el.onclick = async () => {
     const k = el.dataset.sw; const v = !el.classList.contains('on');
     if (k === 'notify' && v) { if (!('Notification' in G)) { toast('Meldingen kunnen niet op dit apparaat'); return; } const p = await Notification.requestPermission(); if (p !== 'granted') { toast('Geen toestemming voor meldingen'); return; } }
@@ -699,6 +711,7 @@ async function settingsSheet() {
   $('#stSafe', sh).onclick = () => { sh.close(); safetyInfo(); };
   $('#stClear', sh).onclick = () => confirmSheet('Alle gesprekken wissen?', 'Alle berichtjes, foto\'s en spraakberichtjes op dit apparaat worden gewist. Dit kan niet ongedaan worden.', 'Wissen', async () => { await DB.clear('msgs'); await DB.clear('files'); await DB.clear('copyq'); await DB.clear('mirror'); for (const c of S.contacts.values()) { c.lastText = ''; c.unread = 0; await saveContact(c); } sh.close(); toast('Gesprekken gewist'); refresh(); });
   $('#stReset', sh).onclick = () => confirmSheet('Kwebbel helemaal wissen?', 'Alles wordt gewist, ook je geheime sleutel. Je moet daarna al je vriendjes opnieuw toevoegen.', 'Alles wissen', async () => { S.sess.forEach((s) => s.close('reset')); await DB.wipe(); location.reload(); });
+  bindHubSettings(sh);
 }
 function confirmSheet(title, text, label, fn) {
   const sh = sheet(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row"><button class="btn" data-close>Annuleren</button><button class="btn red" id="cfOk">${esc(label)}</button></div>`);
@@ -731,12 +744,12 @@ function profileSheet() {
 }
 function showHelp(first) {
   const steps = [
-    ['👫', 'Vriendje toevoegen (één keer)', 'Samen met papa of mama: tik op ➕ en scan elkaars code. Zo kunnen alleen kinderen die je echt kent in je lijst komen.'],
-    ['🔗', 'Verbinden', 'Wil je kletsen? Eén van jullie tikt op 🔗 Verbinden en laat de code zien, de ander tikt op 📷 Scan een code. Laat de app daarna openstaan.'],
+    ['👫', 'Vriendje toevoegen (één keer)', 'Samen met papa of mama: tik op ➕ en scan elkaars code. Zo kunnen alleen kinderen die je echt kent in je lijst komen. Daarna is scannen niet meer nodig als de huis-hub aanstaat.'],
+    ['🏠', 'Huis-hub', 'Papa of mama kan een Kwebbel-hub op de computer zetten. Dan komen berichtjes ook aan als de app even dicht is, en Kwebbel verbindt vanzelf opnieuw als je de app opent.'],
     ['💬', 'Kletsen', 'Stuur berichtjes, emoji, foto\'s, filmpjes, bestanden en spraakberichtjes 🎤.'],
-    ['📶', 'Hetzelfde wifi', 'Kwebbel werkt alleen als jullie op hetzelfde wifi zitten. Er gaat niets over internet.'],
-    ['⏳', 'Niet verbonden?', 'Typ gerust. Je berichtjes wachten en gaan vanzelf zodra jullie weer verbonden zijn.'],
-    ['🔒', 'Geheim', 'Alles is versleuteld. Alleen jij en je vriendje kunnen het lezen, en een ouder die meeleest. Dat zie je altijd aan 👀.'],
+    ['🔔', 'Meldingen', 'Zet meldingen aan. Op iPhone en iPad: eerst Kwebbel op het beginscherm zetten (vanaf iOS 16.4), daarna op Meldingen aanzetten tikken.'],
+    ['⏳', 'Niet bereikbaar?', 'Typ gerust. Je berichtjes wachten en gaan vanzelf via de hub of zodra jullie weer verbinden.'],
+    ['🔒', 'Geheim', 'Alles is versleuteld. Alleen jij en je vriendje kunnen het lezen, en een ouder die meeleest. Dat zie je altijd aan 👀. De hub kan berichten niet lezen.'],
   ];
   return sheet(`<h2>${first ? 'Zo werkt Kwebbel 🎉' : '❓ Hoe werkt Kwebbel?'}</h2>${steps.map((s) => `<div class="help-step"><span class="hs-n">${s[0]}</span><div><b>${s[1]}</b><p>${s[2]}</p></div></div>`).join('')}
     ${isKid() ? '' : '<div class="note" style="margin:10px 0"><span class="n-ic">👀</span><div><b>Meelezen als ouder:</b> open Kwebbel op het apparaat van je kind › ⚙️ Instellingen › <b>Ouder koppelen</b>, en scan die code hier met 📷 Scan een code.</div></div>'}
@@ -744,7 +757,7 @@ function showHelp(first) {
 }
 function safetyInfo() {
   sheet(`<h2>🔐 Veiligheid</h2>
-    <div class="help-step"><span class="hs-n">📶</span><div><b>Geen server, geen internet</b><p>Berichten gaan rechtstreeks van apparaat naar apparaat over het wifi. Er is geen account, geen telefoonnummer en geen bedrijf dat meekijkt.</p></div></div>
+    <div class="help-step"><span class="hs-n">🏠</span><div><b>Rechtstreeks of via je eigen hub</b><p>Zonder hub gaan berichten alleen rechtstreeks over jullie wifi, zolang beide apps openstaan (dan scan je een code om te verbinden). Met een huis-hub op jullie eigen computer verbindt Kwebbel daarna vanzelf, en worden versleutelde pakketjes bewaard tot ze worden opgehaald. De hub kan de inhoud nooit lezen. Er is geen account bij een bedrijf.</p></div></div>
     <div class="help-step"><span class="hs-n">🔑</span><div><b>Eigen sleutels</b><p>Elk apparaat heeft een eigen geheime sleutel die het apparaat nooit verlaat. Bij het koppelen gaan de openbare sleutels via de QR-code. Met de geheime code (plaatjes) controleer je dat er niemand tussen zit.</p></div></div>
     <div class="help-step"><span class="hs-n">🔒</span><div><b>Dubbel versleuteld</b><p>Elke verbinding is versleuteld door WebRTC (DTLS) en daarbovenop met AES-256-GCM, met een nieuwe sleutel voor elke verbinding (ECDH P-256, ondertekend met ECDSA).</p></div></div>
     <div class="help-step"><span class="hs-n">👫</span><div><b>Geen vreemden</b><p>Alleen apparaten die je zelf hebt gekoppeld (met de pincode) kunnen verbinden. Een code van iemand anders werkt niet.</p></div></div>
@@ -801,6 +814,163 @@ async function openInstall() {
 function showInstallSteps() { const pf = platform(); sheet(`<h2>📲 Kwebbel op ${pf.os === 'ios' ? 'je ' + pf.dev : pf.os === 'android' ? 'je telefoon' : 'je computer'} zetten</h2><p class="muted" style="margin-top:0">Dan staat Kwebbel als icoontje op je beginscherm en werkt het zonder internet.</p>${installSteps(pf)}<button class="btn primary block" data-close>Begrepen</button>`, { cls: 'install-sheet' }); }
 
 /* ---------- start ---------- */
+
+/* ---------- huis-hub ---------- */
+const hubReady = () => !!(G.KHub && G.KHub.cfg && G.KHub.status() === 'on');
+function hubNoteHtml() {
+  if (!G.KHub) return '';
+  const st = G.KHub.status();
+  if (st === 'none') {
+    return isKid() ? '' : `<div class="note"><span class="n-ic">🏠</span><div><b>Huis-hub (nieuw)</b> Zet een hub op je computer, dan hoeven kinderen maar één keer te koppelen en komen berichtjes ook aan als de app dicht is. Tik in Instellingen op <b>Hub koppelen</b>.</div></div>`;
+  }
+  if (st === 'mixed') {
+    return `<div class="note"><span class="n-ic">⚠️</span><div><b>De hub is alleen via http bereikbaar.</b> Deze app draait op https en mag dat niet aanroepen. Start in de hub een Cloudflare Tunnel (of gebruik een vast https-adres) en scan de nieuwe code.</div></div>`;
+  }
+  if (st === 'off') {
+    return `<div class="note"><span class="n-ic">🏠</span><div><b>${esc(G.KHub.cfg.name || 'De huis-hub')} is even niet bereikbaar.</b> Berichtjes wachten op dit apparaat. Als de computer wakker is en de hub draait, gaan ze vanzelf. Tot die tijd kun je op hetzelfde wifi een code scannen.</div></div>`;
+  }
+  const needN = !G.KHub.pushing && typeof Notification !== 'undefined' && Notification.permission !== 'granted';
+  return `<div class="note green"><span class="n-ic">🏠</span><div><b>${esc(G.KHub.cfg.name || 'Huis-hub')} is aan.</b> Verbinden gaat vanzelf, en berichtjes komen aan ook als de app even dicht is.${needN ? ' <button type="button" class="link" id="hubNotifyBtn">Meldingen aanzetten</button>' : ''}</div></div>`;
+}
+function bindHubHome() {
+  const b = $('#hubNotifyBtn'); if (b) b.onclick = () => showNotifySheet();
+}
+
+function hubSettingsHtml() {
+  const st = G.KHub ? G.KHub.status() : 'none';
+  const name = (G.KHub && G.KHub.cfg && G.KHub.cfg.name) || 'Huis-hub';
+  const sub = st === 'on' ? 'Verbonden · kinderen hoeven geen code meer te scannen' : st === 'off' ? 'Niet bereikbaar' : st === 'mixed' ? 'Https nodig (tunnel)' : 'Nog niet gekoppeld';
+  return `<div class="set-h">Huis-hub</div><div class="set-list">
+    <button class="set-item" id="stHub"><span class="ic">🏠</span><div class="mid"><b>${st === 'none' ? 'Hub koppelen' : esc(name)}</b><small>${sub}</small></div>›</button>
+    ${st === 'on' || st === 'off' ? `<button class="set-item" id="stNotify"><span class="ic">📣</span><div class="mid"><b>Meldingen aanzetten</b><small>Op iPhone: eerst het icoontje op het beginscherm, daarna hier tikken (iOS 16.4 of nieuwer).</small></div>›</button>` : ''}
+  </div>`;
+}
+function bindHubSettings(sh) {
+  const hb = $('#stHub', sh);
+  if (hb) hb.onclick = () => { sh.close(); hubSheet(); };
+  const nb = $('#stNotify', sh);
+  if (nb) nb.onclick = () => { sh.close(); showNotifySheet(); };
+}
+
+async function hubSheet() {
+  if (!(await askPin(isKid() ? 'De huis-hub instellen is voor papa of mama. Typ de pincode.' : 'Typ je pincode.'))) return;
+  if (G.KHub && G.KHub.cfg) {
+    const st = G.KHub.status();
+    const sh = sheet(`<h2>🏠 ${esc(G.KHub.cfg.name || 'Huis-hub')}</h2>
+      <p>${st === 'on' ? 'De hub is bereikbaar. Verbinden met vriendjes gaat <b>vanzelf</b> als je de app opent. Berichtjes wachten als iemand even offline is.' : st === 'mixed' ? 'De app op https mag de hub niet via http aanroepen. Start een Cloudflare Tunnel in de hub en scan de nieuwe code.' : 'De hub is nu niet bereikbaar. Staat de computer aan? Is de Mac in slaapstand?'}</p>
+      <p class="muted" style="word-break:break-all;font-size:14px">${esc(G.KHub.cfg.url)}</p>
+      <button class="btn primary block" id="hNot">📣 Meldingen aanzetten</button>
+      <button class="btn block" id="hRescan">📷 Nieuwe hub-code scannen</button>
+      <button class="btn red block" id="hOff">Hub ontkoppelen</button>`);
+    $('#hNot', sh).onclick = () => { sh.close(); showNotifySheet(); };
+    $('#hRescan', sh).onclick = () => { sh.close(); scanHubFlow(); };
+    $('#hOff', sh).onclick = () => confirmSheet('Hub ontkoppelen?', 'Dit apparaat haalt dan geen berichtjes meer via de hub. Kinderen moeten weer een code scannen om te verbinden, tenzij je later opnieuw koppelt.', 'Ontkoppelen', async () => { await G.KHub.unpair(); sh.close(); toast('Hub ontkoppeld'); refresh(); });
+    return;
+  }
+  scanHubFlow();
+}
+
+function scanHubFlow() {
+  let sc = null;
+  const sh = sheet(`<h2>🏠 Hub koppelen</h2><p>Open op de computer van de hub het scherm <b>http://127.0.0.1:8788/admin</b>, zet koppelen even open, en scan de code.</p>${scannerHtml('Scan de code van de hub')}<p class="muted">Of typ/plak de code:</p><input class="field" id="hubPaste" placeholder="KWH1:… of plak hier">`, { onClose: () => sc && sc.stop() });
+  sc = startScanner(sh, (t) => { handleCode(t, sh, sc); return true; });
+  const inp = $('#hubPaste', sh);
+  if (inp) inp.onchange = () => { if (inp.value.trim()) handleCode(inp.value.trim(), sh, sc); };
+}
+
+async function scannedHub(text, sh, sc) {
+  if (sc) sc.stop();
+  if (!(S.pinOkUntil && S.pinOkUntil > Date.now()) && !(await askPin(isKid() ? 'Hub koppelen: vraag papa of mama om de pincode.' : 'Typ je pincode.'))) return;
+  try {
+    const j = G.KHub.parseCode(text);
+    if (G.KHub.mixed(j.u)) {
+      sh.set(`<h2>⚠️ Deze hub is nog niet via https bereikbaar</h2>
+        <p>Kwebbel op internet (https) mag geen gewoon <b>http://</b>-adres in huis aanroepen. Dat blokkeert de browser (mixed content).</p>
+        <div class="note"><span class="n-ic">1</span><div><b>Aanbevolen:</b> start in de hub een <b>Cloudflare Tunnel</b>. Je krijgt een https-adres. Scan daarna de nieuwe code. De inhoud van berichtjes blijft versleuteld; de tunnel kan ze niet lezen. Zo werken bezorging en meldingen ook buitenhuis.</div></div>
+        <div class="note"><span class="n-ic">2</span><div>Of open Kwebbel <b>vanaf de hub zelf</b> (het adres van de computer), na het vertrouwen van het certificaat. Let op: dat is een aparte installatie, gesprekken van deze app blijven hier.</div></div>
+        <button class="btn primary block" data-close>Begrepen</button>`);
+      return;
+    }
+    sh.set(`<h2>🏠 ${esc(j.n || 'Huis-hub')}</h2><div class="wait"><i class="spin"></i>Koppelen met de hub…</div>`);
+    const cfg = await G.KHub.pair(text);
+    sh.set(`<div class="celebrate"><div class="big-emo">🏠</div><h2 style="margin:6px 0">Gekoppeld met ${esc(cfg.name)}!</h2>
+      <p>Vanaf nu verbindt Kwebbel <b>vanzelf</b> met je vriendjes. Je hoeft geen code meer te scannen. Berichtjes komen ook aan als de app even dicht is.</p>
+      <button class="btn notify big block" id="nGo">📣 Meldingen aanzetten</button>
+      <button class="btn block" data-close>Later</button></div>`);
+    $('#nGo', sh).onclick = () => { sh.close(); showNotifySheet(); };
+    refresh();
+  } catch (e) {
+    console.warn(e);
+    sh.set(`<h2>⚠️ Koppelen lukte niet</h2><p>${esc(e.message || 'Onbekende fout')}</p><button class="btn primary block" data-close>Oké</button>`);
+  }
+}
+
+function showNotifySheet() {
+  const can = G.KHub && G.KHub.canPush ? G.KHub.canPush() : { ok: false, why: 'Geen hub gekoppeld.' };
+  const iosNeed = can.why === 'iphone-install';
+  const sh = sheet(`<h2>📣 Meldingen aanzetten</h2>
+    ${iosNeed ? `<div class="note"><span class="n-ic">📱</span><div><b>Op iPhone en iPad</b> werken meldingen alleen als Kwebbel als app op het <b>beginscherm</b> staat (Safari → Delen → Zet op beginscherm), vanaf iOS 16.4. Open daarna het icoontje en tik op de knop hieronder.</div></div><button class="btn block" id="nInst">📲 Zo zet je Kwebbel op het beginscherm</button>` : ''}
+    <p>Als er een berichtje binnenkomt terwijl de app dicht is, verschijnt er een melding: <b>Nieuw bericht van …</b> De tekst van het bericht zelf zit er niet in.</p>
+    <button class="btn notify big block" id="nOn">📣 Meldingen aanzetten</button>
+    <p class="muted">De hub heeft internet nodig om de melding te versturen (via Apple of Google). De inhoud blijft versleuteld en gaat niet mee.</p>`);
+  const inst = $('#nInst', sh); if (inst) inst.onclick = () => { sh.close(); openInstall(); };
+  $('#nOn', sh).onclick = async () => {
+    try {
+      if (!G.KHub || !G.KHub.cfg) { toast('Koppel eerst de huis-hub'); return; }
+      await G.KHub.enablePush();
+      sh.set(`<div class="celebrate"><div class="big-emo">📣</div><h2>Meldingen staan aan</h2><p>Je krijgt een seintje bij een nieuw bericht, ook als Kwebbel dicht is.</p>
+        <button class="btn block" id="nTest">Stuur een testmelding</button><button class="btn primary block" data-close>Klaar</button></div>`);
+      $('#nTest', sh).onclick = async () => {
+        try { const r = await G.KHub.testPush(); const ok = r && r.result && r.result.status >= 200 && r.result.status < 300; toast(ok ? 'Testmelding verstuurd ✓' : ('Test: ' + ((r && r.result && (r.result.error || r.result.skipped || r.result.status)) || 'klaar'))); }
+        catch (err) { toast('⚠️ ' + err.message); }
+      };
+    } catch (e) { toast('⚠️ ' + (e.message || 'Meldingen aanzetten lukte niet')); }
+  };
+}
+
+function startHubSession(L, contact) {
+  return startSession(L, { contact }, { onconnected: () => { refresh(); } });
+}
+
+async function receivedHub(rec, peer) {
+  if (!peer) return;
+  peer.lastTs = rec.ts; peer.lastText = preview(rec);
+  const looking = S.view === 'chat' && S.chat === peer.id && document.visibilityState === 'visible';
+  if (!looking) peer.unread = (peer.unread || 0) + 1;
+  await saveContact(peer);
+  await enqueueCopy(rec);
+  if (S.settings.sound !== false) KM.chime('msg');
+  if (navigator.vibrate && !looking) { try { navigator.vibrate([60, 40, 60]); } catch (e) {} }
+  if (!looking) toast(`${esc(peer.avatar || '💬')} <b>${esc(peer.name)}</b>: ${esc(preview(rec))}`, 3500, S.view !== 'chat' || S.chat !== peer.id ? { label: 'Open', fn: () => openChat(peer.id) } : null);
+  refresh();
+}
+
+function showUpdateBar(ver) {
+  const bar = $('#updBar'); if (!bar) return;
+  bar.classList.remove('hidden');
+  bar.innerHTML = `<span>✨ Nieuwe Kwebbel ${esc(ver)} is klaar.</span><button type="button">Vernieuwen</button>`;
+  bar.querySelector('button').onclick = () => location.reload();
+}
+function checkUpdate() {
+  if (navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data && e.data.type === 'kw-update' && e.data.version && e.data.version !== VERSION) showUpdateBar(e.data.version);
+    });
+    navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+  }
+  fetch('version.json', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (j.version && j.version !== VERSION) showUpdateBar(j.version); }).catch(() => {});
+}
+function maybeWhatsNew() {
+  if ((S.settings.seenVersion || '1.0.0') === VERSION) return;
+  S.settings.seenVersion = VERSION; saveSettings();
+  setTimeout(() => sheet(`<h2>✨ Kwebbel ${VERSION}</h2>
+    <div class="help-step"><span class="hs-n">🏠</span><div><b>Huis-hub</b><p>Papa of mama kan een hub op de computer zetten. Dan hoef je maar <b>één keer</b> te koppelen: daarna verbindt Kwebbel vanzelf, ook als je de app sluit en later weer opent.</p></div></div>
+    <div class="help-step"><span class="hs-n">📩</span><div><b>Berichtjes komen aan als de app dicht is</b><p>De hub bewaart ze versleuteld tot je Kwebbel weer opent. De hub kan ze niet lezen.</p></div></div>
+    <div class="help-step"><span class="hs-n">📣</span><div><b>Meldingen</b><p>Zet meldingen aan, dan krijg je “Nieuw bericht van …” ook als de app dicht is. Op iPhone eerst op het beginscherm zetten.</p></div></div>
+    <button class="btn primary block" data-close>Begrepen!</button>`), 600);
+}
+
+
 $('#scanBtn').onclick = scanSheet;
 $('#connBtn').onclick = () => connectSheet();
 $('#addBtn').onclick = () => addFlow(false);
@@ -808,9 +978,9 @@ $('#setBtn').onclick = settingsSheet;
 $('#meBtn').onclick = () => askPin('Je profiel veranderen? Typ de pincode.').then((ok) => ok && profileSheet());
 $('#helpBtn').onclick = () => showHelp();
 bindComposer();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateWake(); refresh(); if (S.chat) { const c = S.contacts.get(S.chat); if (c && c.unread) { c.unread = 0; saveContact(c); } } } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateWake(); refresh(); if (G.KHub && G.KHub.cfg) G.KHub.sync(); if (S.chat) { const c = S.contacts.get(S.chat); if (c && c.unread) { c.unread = 0; saveContact(c); } } } });
 G.addEventListener('beforeunload', (e) => { if (S.rx.size) { e.preventDefault(); e.returnValue = ''; } });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-Object.assign(G.KW, { DB, boot, openChat, connectSheet, addFlow, newMsg, sendFile, settingsSheet, openMirror, openMirrorConv, refresh, online, scanSheet, openInstall, LIVE_URL });
+Object.assign(G.KW, { DB, boot, openChat, connectSheet, addFlow, newMsg, sendFile, settingsSheet, openMirror, openMirrorConv, refresh, online, scanSheet, openInstall, LIVE_URL, hubReady, scannedHub, showNotifySheet, checkUpdate, _meta: meta, _saveSettings: saveSettings, _receivedHub: receivedHub, _startHubSession: startHubSession });
 boot().catch((e) => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<p style="padding:20px">Kwebbel kon niet starten: ${esc(e.message)}</p>`); });
 })(window);

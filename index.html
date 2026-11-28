@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Kwebbel</title>
-<meta name="description" content="Kwebbel: veilig kletsen en bestanden delen met je vriendjes op hetzelfde wifi. Zonder internet, zonder server, versleuteld.">
+<meta name="description" content="Kwebbel: veilig kletsen en bestanden delen met je vriendjes op hetzelfde wifi. Veilig kletsen met je vriendjes. Versleuteld, ook als de app even dicht is (met een huis-hub).">
 <meta name="theme-color" content="#6C4CF1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="updBar" class="upd-bar hidden"></div>
 <div id="app">
   <!-- eerste keer: instellen -->
   <section id="setup" class="screen hidden"></section>
@@ -29,6 +30,7 @@
       <button class="icon-btn" id="setBtn" aria-label="Instellingen">⚙️</button>
     </header>
     <div id="parentNote"></div>
+    <div id="hubNote"></div>
     <div class="big-actions">
       <button class="big b-scan" id="scanBtn"><span>📷</span>Scan een code</button>
       <button class="big b-conn" id="connBtn"><span>🔗</span>Verbinden</button>
@@ -76,6 +78,7 @@
 <script src="js/kcrypto.js"></script>
 <script src="js/link.js"></script>
 <script src="js/media.js"></script>
+<script src="js/hub.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

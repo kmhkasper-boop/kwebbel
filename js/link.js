@@ -76,8 +76,9 @@
   }
   const idBytes = (id) => unb64u(id), idStr = (u8) => b64u(u8);
 
-  async function newPc() {
-    const pc = new RTCPeerConnection({ iceServers: [], certificates: [await cert()] });
+  async function newPc(opts) {
+    const ice = (opts && opts.stun) ? [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] : [];
+    const pc = new RTCPeerConnection({ iceServers: ice, certificates: [await cert()] });
     const dc0 = pc.createDataChannel('kw', { negotiated: true, id: 0, ordered: true });
     const dc1 = pc.createDataChannel('kwf', { negotiated: true, id: 1, ordered: true });
     dc0.binaryType = dc1.binaryType = 'arraybuffer';
@@ -161,7 +162,26 @@
     for (let k = 0; k < info.c.length; k++) { try { await L.pc.addIceCandidate({ candidate: candLine(info.c[k], k).slice(2), sdpMid: '0', sdpMLineIndex: 0 }); } catch (e) {} }
     return { fp };
   }
-  function codeType(code) { try { return dec(code).type; } catch (e) { return null; } }
+  function codeType(code) { if (String(code||'').startsWith('KWH1')) return 'H'; try { return dec(code).type; } catch (e) { return null; } }
+
+  /* Verbinden via de hub (geen QR): gewone offer/answer, SDP gaat versleuteld via de hub. */
+  async function signalOffer(contact, opts) {
+    const L = await newPc(opts);
+    await L.pc.setLocalDescription(await L.pc.createOffer()); await gathered(L.pc, 3000);
+    L.offerSdp = L.pc.localDescription.sdp; L.contactId = contact.id; L.role = 'offerer';
+    return L;
+  }
+  async function signalAccept(contact, offerSdp, opts) {
+    const L = await newPc(opts);
+    await L.pc.setRemoteDescription({ type: 'offer', sdp: offerSdp });
+    await L.pc.setLocalDescription(await L.pc.createAnswer()); await gathered(L.pc, 3000);
+    L.answerSdp = L.pc.localDescription.sdp; L.contactId = contact.id; L.role = 'answerer';
+    return L;
+  }
+  async function signalApplyAnswer(L, answerSdp) {
+    await L.pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+    return L;
+  }
 
   /* ---------- Sessie: handdruk + versleutelde berichten + bestanden ---------- */
   class Session {
@@ -256,5 +276,5 @@
     }
   }
   const fidNew = () => b64u(G.KC.rnd(8));
-  G.KLink = { cert, myFp, pairOffer, readPair, pairAnswer, pairFinish, connectOffer, readConnect, connectAnswer, connectFallback, codeType, Session, fidNew, CHUNK, _: { parseSdp, packInfo, unpackInfo, buildSdp } };
+  G.KLink = { cert, myFp, pairOffer, readPair, pairAnswer, pairFinish, connectOffer, readConnect, connectAnswer, connectFallback, signalOffer, signalAccept, signalApplyAnswer, codeType, Session, fidNew, CHUNK, _: { parseSdp, packInfo, unpackInfo, buildSdp } };
 })(window);

@@ -1,44 +1,29 @@
 # Kwebbel
 
-Veilig kletsen en bestanden delen voor kinderen, **op hetzelfde wifi, zonder internet en zonder server**.
-Een soort AirDrop + chat die werkt op iPhone, iPad, Android, tablets en laptops (Mac, Windows, Chromebook).
+Veilig kletsen, foto’s, bestanden en spraakberichtjes sturen. Voor kinderen die nog geen WhatsApp mogen. Versleuteld, zonder account of reclame.
 
-**Open de app:** https://kmhkasper-boop.github.io/kwebbel/
+**App:** https://kmhkasper-boop.github.io/kwebbel/
 
-## Wat kan het?
-- 💬 Berichtjes en emoji, 🖼️ foto's, 🎬 filmpjes, 📄 bestanden (tot 2 GB, met voortgangsbalk) en 🎤 spraakberichtjes.
-- 👫 **Alleen gekoppelde contacten.** Een nieuw vriendje toevoegen kan alleen met de pincode van een ouder, en alleen door elkaars QR-code te scannen, dus naast elkaar. Vreemden kunnen er niet bij.
-- 🔒 **Versleuteld van apparaat tot apparaat.** Elk apparaat heeft een eigen sleutelpaar (ECDH + ECDSA P-256). Per verbinding wordt een nieuwe sleutel afgesproken en alles gaat met AES-256-GCM, bovenop de DTLS-versleuteling van WebRTC. Bij het koppelen tonen beide schermen een **geheime code** (6 plaatjes + 6 cijfers) om te controleren dat er niemand tussen zit.
-- 👀 **Ouder kan meelezen**, eerlijk: op het apparaat van het kind koppel je (met de pincode) de telefoon van een ouder. Die krijgt dan versleutelde kopieën van nieuwe gesprekken. Het kind ziet dat altijd ("Mama leest mee") en de vriendjes ook ("Een ouder van Sam leest mee").
-- ⏳ Niet verbonden? Berichten wachten op het apparaat en gaan vanzelf zodra jullie weer verbonden zijn.
-- 📲 Installeerbaar als app en werkt offline. Grote, vrolijke knoppen, alles in het Nederlands.
+## Wat is er nieuw in 1.1
 
-## Hoe werkt verbinden?
-Er is geen server die de apparaten aan elkaar voorstelt, dus dat doen de QR-codes:
-1. **Koppelen (één keer):** A tikt op ➕, B tikt op 📷 en scant A's code. B laat dan een antwoord-code zien, die A scant. Klaar.
-2. **Verbinden (daarna):** A tikt op 🔗 en laat een code zien, B scant hem. **Eén scan.** A rekent het antwoord van B zelf uit (uit het gedeelde geheim van het koppelen), dus B hoeft niets terug te laten zien.
-3. Lukt het niet binnen een paar tellen? Dan laat B vanzelf een reserve-code zien die A scant.
-4. Daarna blijven de apparaten verbonden **zolang de app op beide openstaat**.
+- **Huis-hub** (optioneel, op je eigen Mac of Raspberry Pi): berichtjes komen aan als de app even dicht is. De hub bewaart alleen versleutelde pakketjes en kan ze niet lezen.
+- **Eén keer koppelen.** Na de eerste QR-code (vriendje toevoegen) verbindt Kwebbel daarna **vanzelf** via de hub, ook als je de app sluit en later weer opent. Een code scannen is alleen nog nodig als de hub niet bereikbaar is.
+- **Meldingen** (“Nieuw bericht van …”, zonder de tekst van het bericht). Op iPhone: app op het beginscherm, iOS 16.4+.
+
+Zie de map **Kwebbel-hub** (installer + handleiding) en de [handleiding voor ouders](Kwebbel-handleiding-voor-ouders.pdf).
+
+## Zonder hub (zoals 1.0)
+
+Dan gaan berichten rechtstreeks over hetzelfde wifi, zolang beide apps openstaan. Verbinden doe je met een QR-code. Op een gast- of schoolnetwerk lukt dat vaak niet (client-isolatie). Een telefoon-hotspot werkt meestal wel.
 
 ## Eerlijke beperkingen
-- **Beide apps moeten open zijn.** Er is geen server die berichten bewaart. Op een **iPhone/iPad** stopt de verbinding als het scherm op slot gaat of je naar een andere app gaat; daarna is één nieuwe scan nodig. Daarom staat "scherm aan houden" standaard aan. Android en laptops houden het iets langer vol, maar ook daar stopt het als de app lang op de achtergrond staat.
-- **Hetzelfde wifi-netwerk.** Gastnetwerken, school-, hotel- en bedrijfswifi zetten vaak "client-isolatie" aan: dan mogen apparaten niet met elkaar praten en werkt Kwebbel niet. Ook twee verschillende netwerken (bijv. 2,4 GHz-gastnetwerk en het gewone netwerk) werken vaak niet. Een mobiele hotspot van een ouder werkt meestal wel.
-- **Geen meldingen als de app dicht is** (daar is een server voor nodig).
-- **Opslag op het apparaat zelf.** Wis je de websitegegevens of de app, dan is alles weg (ook de sleutel: dan opnieuw koppelen). Op iPhone: gebruik de app vanaf het beginscherm. Die heeft een eigen opslag, los van Safari.
-- **Meelezen** begint vanaf het moment van koppelen. Kopieën komen binnen zodra het kind met de ouder verbonden is. Bestanden tot 50 MB worden meegekopieerd (instelbaar).
-- Berichten staan op het apparaat zelf niet extra versleuteld. Beveilig het apparaat met een schermvergrendeling.
-- Pincode vergeten? Dan kun je Kwebbel alleen helemaal wissen (via de instellingen van de browser) en opnieuw beginnen.
+
+- **Hub uit of Mac in slaapstand:** geen bezorging en geen automatische herverbinding; val terug op een QR-code op hetzelfde wifi.
+- **GitHub Pages is https:** de app kan geen `http://` in huis aanroepen. Gebruik de Cloudflare Tunnel in de hub (opt-in; data blijft versleuteld) of een vast https-adres.
+- **Meldingen** hebben internet nodig (Apple/Google). De inhoud van het bericht gaat niet mee.
+- **iPhone:** bij een vergrendeld scherm of wisselen van app stopt een rechtstreekse (P2P) verbinding snel. Met de hub blijven berichtjes bewaard; meldingen vragen de app op het beginscherm.
+- Niet getest is telt niet als garantie: we hebben de hub en de app getest in browsers (o.a. sluiten/heropenen zonder code, en Web Push naar een test-eindpunt). Op een echte iPhone hangt meldingen-gedrag af van iOS.
 
 ## Techniek
-Plain HTML/CSS/JS, geen build-stap, geen tracking, geen externe verzoeken.
-- `js/link.js`: WebRTC-datakanalen zonder signaleringsserver. Compacte SDP in de QR-code (ICE-gebruikersnaam/-wachtwoord, DTLS-vingerafdruk, host-kandidaten). Vaste DTLS-certificaten per apparaat (IndexedDB) maken verbinden met één scan mogelijk. Handdruk met ondertekende tijdelijke ECDH-sleutels.
-- `js/kcrypto.js`: WebCrypto (ECDH/ECDSA P-256, HKDF, AES-GCM, PBKDF2 voor de pincode).
-- `js/media.js`: QR scannen (BarcodeDetector of jsQR), spraakopname (MediaRecorder; AAC op iPhone, anders omgezet naar WAV zodat het overal afspeelt).
-- `js/db.js`: IndexedDB. `sw.js`: offline.
-- Bibliotheken: `qrcode.js` (Kazuhiko Arase, MIT), `jsQR` (Apache-2.0). Lettertype Nunito (SIL OFL).
 
-Tests: `test-e2e.py` (Playwright): drie losse browsers (Sam, Noor en Mama) koppelen, verbinden, berichten, een bestand van 12 MB (SHA-256 gecontroleerd), een foto, spraak, wachtrij en opnieuw verbinden, de reserve-route, ouderkopieën en vreemde apparaten. Plus WebKit (Safari-motor) ↔ Chromium.
-
-## Handleiding voor ouders
-
-[Kwebbel-handleiding-voor-ouders.pdf](Kwebbel-handleiding-voor-ouders.pdf) (3 pagina's, met plaatjes).
+End-to-end: ECDH P-256, ECDSA, AES-256-GCM. De hub ziet alleen van, naar en grootte. Bron: deze map (`app/`, `hub/`). Tests: `python3 test-e2e.py`.

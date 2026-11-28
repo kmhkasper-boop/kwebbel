@@ -157,3 +157,12 @@ details.more { margin-top: 12px; color: var(--muted); } details.more summary { f
 .mk-home { display: flex; flex-direction: column; align-items: center; } .ist-app { width: 60px; height: 60px; border-radius: 14px; }
 .hl { color: var(--purple); font-weight: 900; background: #F1ECFF; border-radius: 8px; padding: 0 4px; }
 .ist-warn { background: #FFF1C2; border-radius: 14px; padding: 10px 12px; font-size: 15px; }
+
+/* 1.1: hub, meldingen, updatebalk */
+.upd-bar { position: sticky; top: 0; z-index: 40; background: #6C4CF1; color: #fff; font-weight: 800; padding: 10px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.upd-bar.hidden { display: none; }
+.upd-bar button { background: #FFD23F; color: #2B2140; border: 0; border-radius: 12px; font: inherit; font-weight: 900; padding: 6px 12px; cursor: pointer; }
+.hub-note .n-ic { }
+.btn.notify { background: #6C4CF1; color: #fff; font-weight: 900; }
+.btn.notify.big { font-size: 18px; padding: 16px; border-radius: 18px; }
+#hubNote .note { margin-top: 0; }
